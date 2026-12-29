@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Sub-4</title>
+<meta http-equiv="Content-Security-Policy" content="default-src 'none';script-src 'self' 'unsafe-inline';style-src 'unsafe-inline';img-src 'self' data: blob:;media-src blob:;font-src data:;connect-src 'self' https://intervals.icu;manifest-src 'self';worker-src 'self';base-uri 'none';form-action 'none'">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="robots" content="noindex,nofollow"><meta name="referrer" content="no-referrer">
+<link rel="manifest" href="manifest.webmanifest"><link rel="apple-touch-icon" href="icon-180.png"><link rel="icon" href="icon-192.png">
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"><meta name="apple-mobile-web-app-title" content="Sub-4"><meta name="theme-color" content="#131313">
+<style>html,body{margin:0;height:100%;background:#131313;color:#fff;font:17px/1.45 -apple-system,system-ui,sans-serif}#lock{min-height:100%;box-sizing:border-box;padding:40px 28px;display:grid;place-content:center;justify-items:center;text-align:center;gap:14px}#lock[hidden]{display:none}img{width:84px;border-radius:20px}h1{margin:6px 0 0;font-size:26px}p{margin:0;max-width:21em;color:#b5b5b5}label{margin-top:10px;background:#fc5200;color:#fff;font-weight:700;padding:15px 26px;border-radius:99px;cursor:pointer}label:focus-within{outline:3px solid #fff;outline-offset:3px}input{position:absolute;opacity:0;width:1px;height:1px}#err{color:#ffb199}</style></head>
+<body><main id="lock" hidden><img src="icon-180.png" alt=""><h1>This app is private</h1><p id="how">Open your private file to unlock it on this device.</p><label id="lab">Choose file<input id="file" type="file" accept=".json,application/json"></label><p id="err" role="alert"></p></main>
+<script>
+(()=>{const $=i=>document.getElementById(i),un=b=>Uint8Array.from(atob(b),c=>c.charCodeAt(0));
+// everything stays in this device's own storage: "docs" = log and maps, "sys" = key, saved copy of the app, Intervals.icu key
+const idb=new Promise((ok,no)=>{const r=indexedDB.open("sub4",1);r.onupgradeneeded=()=>{r.result.createObjectStore("docs");r.result.createObjectStore("sys")};r.onsuccess=()=>ok(r.result);r.onerror=()=>no(r.error)});
+const tx=async(s,m,f)=>{const d=await idb;return new Promise((ok,no)=>{const t=d.transaction(s,m),q=f(t.objectStore(s));t.oncomplete=()=>ok(q?.result);t.onabort=t.onerror=()=>no(t.error)})};
+const get=(s,k)=>tx(s,"readonly",o=>o.get(k)),set=(s,k,v)=>tx(s,"readwrite",o=>{o.put(v,k)}),del=(s,k)=>tx(s,"readwrite",o=>{o.delete(k)});
+const all=c=>tx("docs","readonly",o=>{const r={},q=IDBKeyRange.bound(c+"/",c+"0",false,true);o.openCursor(q).onsuccess=e=>{const x=e.target.result;if(x){r[x.key.slice(c.length+1)]=x.value;x.continue()}};return{result:r}});
+const open=async(key,b)=>{const k=await crypto.subtle.importKey("raw",un(key),"AES-GCM",false,["decrypt"]),b8=new Uint8Array(b);const z=await crypto.subtle.decrypt({name:"AES-GCM",iv:b8.slice(0,12)},k,b8.slice(12));return new Response(new Response(z).body.pipeThrough(new DecompressionStream("gzip")))};
+const net=async(u,ms)=>{const c=new AbortController(),t=setTimeout(()=>c.abort(),ms);try{const r=await fetch(u,{cache:"no-store",signal:c.signal});if(!r.ok)throw r.status;return await r.arrayBuffer()}finally{clearTimeout(t)}};
+const ver=async()=>JSON.parse(new TextDecoder().decode(await net("v.json",2500)));
+// newest app if the network answers quickly, else the copy saved on this device
+async function pick(name,key,v,ms){const have=await get("sys",name);if(!v||have?.v==v[name])return have&&{...have,fresh:0};try{const b=await net(name+".bin?"+v[name],ms);await open(key,b);const x={v:v[name],b};await set("sys",name,x);return x}catch(e){if(have)return have;throw e}}
+const add=async o=>{let n=0;const d=await idb;await new Promise((ok,no)=>{const t=d.transaction("docs","readwrite"),s=t.objectStore("docs");t.oncomplete=ok;t.onabort=t.onerror=()=>no(t.error);for(const[c,m]of Object.entries(o.data||{}))if(/^[a-z]{1,20}$/.test(c)&&m&&typeof m=="object")for(const[i,x]of Object.entries(m))if(/^[\w-]{1,60}$/.test(i)&&x&&typeof x=="object"){const q=s.getKey(c+"/"+i);q.onsuccess=()=>{if(q.result===undefined){s.put(x,c+"/"+i);n++}}}});return n};
+async function start(key){const v=await ver().catch(()=>null),a=await pick("app",key,v,(await get("sys","app"))?9000:60000);if(!a)throw"Connect to the internet once, so the app can load.";const html=await(await open(key,a.b)).text();
+window.sub4={get,set,del,all,ver:a.v,check:ver,
+media:async()=>{const m=await pick("media",key,v,120000);return m?(await open(key,m.b)).json():{}},
+add,
+file:async()=>{const data={};for(const c of["runs","strength","changes","shoes","results","profile","plans","checks","maps"])data[c]=await all(c);return JSON.stringify({app:"sub4-private",key,data})}};
+document.open();document.write(html);document.close()}
+const lock=m=>{$("lock").hidden=false;if(m)$("err").textContent=m};
+navigator.storage?.persist?.().catch(()=>{});
+if("serviceWorker"in navigator)navigator.serviceWorker.register("sw.js").catch(()=>{});
+const go=async()=>{const key=await get("sys","key");if(!key){if(!matchMedia("(display-mode:standalone)").matches&&!navigator.standalone&&/iPhone|iPad/.test(navigator.userAgent)){$("how").textContent="First add this page to your Home Screen: tap Share, then Add to Home Screen. Then open it from there.";$("lab").hidden=true;$("lab").style.display="none"}lock();return}
+try{await start(key)}catch(e){lock(typeof e=="string"?e:"The app couldn't open. Check your connection and open it again, or choose your private file.")}};
+$("file").onchange=async e=>{const f=e.target.files[0];if(!f)return;$("err").textContent="Opening…";try{let o;try{o=JSON.parse(await f.text())}catch{throw"That isn't your private file."}if(o?.app!="sub4-private"||typeof o.key!="string")throw"That isn't your private file.";
+const v=await ver().catch(()=>{throw"Connect to the internet and try again."});await open(o.key,await net("app.bin?"+v.app,60000)).catch(x=>{throw x?.name=="OperationError"?"This file doesn't open this app.":"Connect to the internet and try again."});
+await add(o);await set("sys","key",o.key);location.reload()}catch(x){$("err").textContent=typeof x=="string"?x:"That didn't work. Try again.";e.target.value=""}};
+go().catch(()=>lock("This browser can't store the app. Turn off private browsing and try again."))})();
+</script></body></html>
