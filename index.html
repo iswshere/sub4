@@ -16,11 +16,14 @@ const all=c=>tx("docs","readonly",o=>{const r={},q=IDBKeyRange.bound(c+"/",c+"0"
 const open=async(key,b)=>{const k=await crypto.subtle.importKey("raw",un(key),"AES-GCM",false,["decrypt"]),b8=new Uint8Array(b);const z=await crypto.subtle.decrypt({name:"AES-GCM",iv:b8.slice(0,12)},k,b8.slice(12));return new Response(new Response(z).body.pipeThrough(new DecompressionStream("gzip")))};
 const net=async(u,ms)=>{const c=new AbortController(),t=setTimeout(()=>c.abort(),ms);try{const r=await fetch(u,{cache:"no-store",signal:c.signal});if(!r.ok)throw r.status;return await r.arrayBuffer()}finally{clearTimeout(t)}};
 const ver=async()=>JSON.parse(new TextDecoder().decode(await net("v.json",2500)));
-// newest app if the network answers quickly, else the copy saved on this device
+// the newest version, saved on this device
 async function pick(name,key,v,ms){const have=await get("sys",name);if(!v||have?.v==v[name])return have&&{...have,fresh:0};try{const b=await net(name+".bin?"+v[name],ms);await open(key,b);const x={v:v[name],b};await set("sys",name,x);return x}catch(e){if(have)return have;throw e}}
 const add=async o=>{let n=0;const d=await idb;await new Promise((ok,no)=>{const t=d.transaction("docs","readwrite"),s=t.objectStore("docs");t.oncomplete=ok;t.onabort=t.onerror=()=>no(t.error);for(const[c,m]of Object.entries(o.data||{}))if(/^[a-z]{1,20}$/.test(c)&&m&&typeof m=="object")for(const[i,x]of Object.entries(m))if(/^[\w-]{1,60}$/.test(i)&&x&&typeof x=="object"){const q=s.getKey(c+"/"+i);q.onsuccess=()=>{if(q.result===undefined){s.put(x,c+"/"+i);n++}}}});return n};
-async function start(key){const v=await ver().catch(()=>null),a=await pick("app",key,v,(await get("sys","app"))?9000:60000);if(!a)throw"Connect to the internet once, so the app can load.";const html=await(await open(key,a.b)).text();
-window.sub4={get,set,del,all,ver:a.v,check:ver,
+// open the copy on this device at once; a newer version is fetched afterwards and used from the next opening
+async function start(key){let a=await get("sys","app"),html,busy=null;if(a)try{html=await(await open(key,a.b)).text()}catch{await del("sys","app");a=null}
+if(!a){a=await pick("app",key,await ver().catch(()=>null),60000);if(!a)throw"Connect to the internet once, so the app can load.";html=await(await open(key,a.b)).text()}
+const update=()=>busy||=(async()=>{try{const x=await pick("app",key,await ver(),60000);return x.v!=a.v}finally{busy=null}})();setTimeout(()=>update().catch(()=>{}),2000);
+window.sub4={get,set,del,all,ver:a.v,check:ver,update,
 media:async()=>{const m=await pick("media",key,v,120000);return m?(await open(key,m.b)).json():{}},
 add,
 file:async()=>{const data={};for(const c of["runs","strength","changes","shoes","results","profile","plans","checks","maps"])data[c]=await all(c);return JSON.stringify({app:"sub4-private",key,data})}};
